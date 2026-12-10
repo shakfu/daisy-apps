@@ -2,6 +2,8 @@
 
 Documents that live in this repo:
 
+- [`building.md`](building.md) — repo layout, the board abstraction, building from source, tests and
+  CI, and cutting a release.
 - [`porting-sk-engines.md`](porting-sk-engines.md) — the procedure for bringing an engine across from
   sk-engines, and the rules that keep a port a copy rather than a rewrite.
 - [`chuck-midi-in.md`](chuck-midi-in.md) — how MIDI reaches a `.ck` patch's `MidiIn`.

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **CI releases.** Pushing a version tag (`0.2.0` or `v0.2.0`) runs `.github/workflows/release.yml`: one build job per board, then a GitHub release with every `.bin`, a zip per board, `MANIFEST.txt` and `SHA256SUMS`. The jobs fetch Csound and ChucK and fail if either is missing, because `build_release.py` skips both silently when their libraries are absent. The release body comes from `scripts/release_notes.py`, which adds the pinned libDaisy, DaisySP, Csound and ChucK versions to the CHANGELOG section. `build_release.py --install-notes` appends the flashing and licensing sections. The pins are read from the `fetch_*.sh` scripts, so there is no second copy to drift. A tag with no CHANGELOG section fails the release. A manual run builds and uploads the artifacts without publishing, to check a commit before tagging it.
+
+### Fixed
+
+- **`LEDRing` zero-initializes its state.** `_is_updated` and both brightness arrays had no initializer. On target the ring sits in `.bss`, so they read zero; a stack instance in `test_display_adapter` read garbage, and UBSan failed `make test`.
+
+### Changed
+
+- **`README.md` is written for users.** It lists every firmware by category with its hardware-test status, then covers download, flashing and SD cards. The developer material moved to [`docs/dev/building.md`](docs/dev/building.md).
+
 ## [0.1.0] - 2026-10-04
 
 ### Added

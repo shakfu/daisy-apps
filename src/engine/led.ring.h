@@ -57,16 +57,17 @@ namespace daisyapps
         static constexpr int8_t kCount = 32;
         static constexpr int8_t kUpperBound = kCount - 1;
 
+        // Zero-initialized: on target the ring lives in .bss, but a host or stack instance does not.
         std::array<infrasonic::Color, kCount> _colors;
-        std::array<float, kCount> _brights;
+        std::array<float, kCount> _brights {};
 
         std::array<infrasonic::Color, kCount> _colors_cache;
-        std::array<float, kCount> _brights_cache;
+        std::array<float, kCount> _brights_cache {};
 
         infrasonic::Color _segment_color;
         infrasonic::Color _point_color;
         float _segment_brightness;
 
-        bool _is_updated;
+        bool _is_updated = false;
     };
 }

@@ -1,0 +1,138 @@
+name: Release
+
+# Push a version tag (`0.2.0` or `v0.2.0`) to publish a GitHub release of every firmware.
+#
+#   build    One job per board. Runs scripts/build_release.py for that board's full engine set, then
+#            packages the binaries as daisy-apps-<version>-<board>.zip.
+#   publish  Collects the three boards' output and creates the release: every .bin individually (for
+#            the Web Programmer), the per-board zips, one MANIFEST.txt, one SHA256SUMS, and notes
+#            from scripts/release_notes.py (CHANGELOG section + upstream pins) followed by the
+#            flashing and licensing sections from build_release.py.
+#
+# The leading `v` is stripped, because the CHANGELOG headings and artifact names use the bare version.
+#
+# A manual run (workflow_dispatch) is a dry run: it builds and uploads the per-board artifacts but does
+# not publish. Use it to check a commit before tagging it.
+
+on:
+  push:
+    tags: ['v[0-9]*', '[0-9]*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version for artifact names (default: dev-<short sha>)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.board }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true       # a release missing one board is worse than no release
+      matrix:
+        board: [pod, patch_init, patch]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then v=${GITHUB_REF_NAME#v}
+          else v=${INPUT_VERSION:-dev-${GITHUB_SHA::7}}; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      # Same pin as ci.yml; see the rationale there.
+      - name: Install arm-none-eabi-gcc
+        uses: carlosperate/arm-none-eabi-gcc-action@v1
+        with:
+          release: '10.3-2021.10'
+
+      - name: Cache libs/
+        id: libs-cache
+        uses: actions/cache@v4
+        with:
+          path: libs
+          key: libs-${{ runner.os }}-${{ hashFiles('scripts/fetch_libs.sh') }}-v1
+
+      - name: Build libDaisy + DaisySP
+        if: steps.libs-cache.outputs.cache-hit != 'true'
+        run: scripts/fetch_libs.sh
+
+      # Csound and ChucK need cross-built static libraries. build_release.py skips them silently
+      # when absent, so a fetch failure must fail here instead.
+      - name: Cache thirdparty/
+        id: tp-cache
+        uses: actions/cache@v4
+        with:
+          path: thirdparty
+          key: thirdparty-${{ runner.os }}-${{ hashFiles('scripts/fetch_csound.sh', 'scripts/fetch_chuck.sh', 'scripts/patches/**') }}-v1
+
+      - name: Build libcsound + libchuck
+        if: steps.tp-cache.outputs.cache-hit != 'true'
+        run: |
+          scripts/fetch_csound.sh
+          scripts/fetch_chuck.sh
+
+      - name: Build firmware
+        run: python3 scripts/build_release.py "$VERSION" --boards ${{ matrix.board }} -j "$(nproc)"
+
+      - name: Package
+        working-directory: dist/${{ env.VERSION }}
+        run: |
+          grep -q '^skipped:' MANIFEST.txt && { cat MANIFEST.txt; exit 1; }
+          zip -q "daisy-apps-$VERSION-${{ matrix.board }}.zip" -- *.bin MANIFEST.txt SHA256SUMS
+          mv MANIFEST.txt "MANIFEST-${{ matrix.board }}.txt"
+          rm SHA256SUMS RELEASE_NOTES.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.board }}
+          path: dist/${{ env.VERSION }}/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version from tag
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: firmware-*
+          path: out
+          merge-multiple: true
+
+      # Notes cover the engines actually built, read back from the artifact names.
+      - name: Release notes, manifest, checksums
+        run: |
+          mapfile -t engines < <(for f in out/*.bin; do basename "$f"; done \
+            | sed -E "s#^daisy-(.+)-(pod|patch_init|patch)-$VERSION\.bin\$#\1#" | sort -u)
+          python3 scripts/release_notes.py "$VERSION" -o out/RELEASE_NOTES.md
+          python3 scripts/build_release.py "$VERSION" --install-notes --engines "${engines[@]}" \
+            >> out/RELEASE_NOTES.md
+          cat out/MANIFEST-pod.txt out/MANIFEST-patch_init.txt out/MANIFEST-patch.txt > out/MANIFEST.txt
+          rm out/MANIFEST-*.txt
+          (cd out && sha256sum -- *.bin *.zip > SHA256SUMS)
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--verify-tag)
+          [[ "$VERSION" == *-* ]] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" out/*.bin out/*.zip out/MANIFEST.txt out/SHA256SUMS \
+            "${flags[@]}" \
+            --title "daisy-apps $VERSION" \
+            --notes-file out/RELEASE_NOTES.md

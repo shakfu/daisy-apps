@@ -38,6 +38,7 @@ dist:
 .PHONY: test
 test: check-docs
 	$(MAKE) -C host
+	$(REL_PY) scripts/test_release_notes.py
 
 # Cheap consistency check: no source comment or README may cite a docs/*.md that neither exists nor is
 # catalogued as a known sk-engines absence in docs/dev/README.md. Part of `make test` because it is

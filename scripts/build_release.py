@@ -42,6 +42,9 @@ Usage:
     --boards    Boards to build (default: $RELEASE_BOARDS, else pod patch_init patch).
     --hex       Also emit .hex artifacts (for ST-Link / STM32CubeProgrammer). Off by default:
                 both documented flash paths (the Daisy Web Programmer and dfu-util) use .bin.
+    --install-notes
+                Print the flashing and licensing sections of the release notes for the given
+                matrix and exit; build nothing. CI appends them to scripts/release_notes.py's output.
 
 Examples:
     python scripts/build_release.py                        # describe version, full matrix
@@ -56,11 +59,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import release_notes  # scripts/, on sys.path as the script's own directory
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -299,46 +303,6 @@ def write_checksums(out_dir: Path) -> None:
     (out_dir / "SHA256SUMS").write_text("\n".join(lines) + "\n")
 
 
-def changelog_section(version: str, changelog: Path | None = None) -> str | None:
-    """Return the CHANGELOG.md body under `## [<version>]` (dated or not), trimmed of blank edges.
-
-    Falls back to `## [Unreleased]` when the version-named heading is absent or empty (e.g. a
-    describe-derived version with no matching heading, or the pre-release state where everything
-    still lives under Unreleased). Returns None when neither is found. `==` heading compare, so no
-    regex pitfalls.
-    """
-    changelog = changelog or (REPO_ROOT / "CHANGELOG.md")
-    if not changelog.exists():
-        return None
-    text = changelog.read_text()
-
-    def extract(name: str) -> str | None:
-        body: list[str] = []
-        in_section = False
-        for line in text.splitlines():
-            # Keep a Changelog dates a release heading: `## [0.1.0] - 2026-10-04`.
-            if line == f"## [{name}]" or line.startswith(f"## [{name}] "):
-                in_section = True
-                continue
-            if in_section and (line.startswith("## [") or re.match(r"\[[^\]]+\]: \S", line)):
-                break   # next section, or the link references at the end of the file
-            if in_section:
-                body.append(line)
-        return "\n".join(body) if in_section else None
-
-    section = extract(version)
-    if not (section and section.strip()):
-        section = extract("Unreleased")
-    if not (section and section.strip()):
-        return None
-    lines = section.splitlines()
-    while lines and not lines[0].strip():
-        lines.pop(0)
-    while lines and not lines[-1].strip():
-        lines.pop()
-    return "\n".join(lines)
-
-
 def flashing_section(version: str, engines: list[str], boards: list[str]) -> str:
     """The `## Flashing ...` section of the release notes (markdown)."""
     pairs = [(e, b) for e in engines for b in boards]
@@ -389,32 +353,38 @@ Confirm the download is intact:  `shasum -a 256 -c SHA256SUMS`
 {untested_note}"""
 
 
+def licensing_section(engines: list[str]) -> str:
+    """The `## Licensing` section for the GPLv3 engines in `engines`, or '' if there are none."""
+    gpl = sorted(e for e in engines if e in GPL_ENGINES)
+    if not gpl:
+        return ""
+    rows = "\n".join(f"- **`{e}`** - {GPL_ENGINES[e]}" for e in gpl)
+    return (
+        "\n## Licensing\n\n"
+        "Most of this project is MIT, but the binaries below incorporate GPLv3 DSP and are "
+        "therefore **distributed under GPLv3** as combined works - source must be available to "
+        "anyone you give them to:\n\n"
+        f"{rows}\n\n"
+        "Every other artifact in this release is MIT. See `MANIFEST.txt` for the per-file "
+        "license column.\n"
+    )
+
+
+def install_notes(version: str, engines: list[str], boards: list[str]) -> str:
+    """The flashing and licensing sections that follow the changelog in RELEASE_NOTES.md."""
+    return f"{flashing_section(version, engines, boards)}\n{licensing_section(engines)}"
+
+
 def write_release_notes(path: Path, version: str, engines: list[str], boards: list[str]) -> None:
-    """Write RELEASE_NOTES.md: the CHANGELOG section for this version, then the flashing guide."""
-    changelog = changelog_section(version)
+    """Write RELEASE_NOTES.md: scripts/release_notes.py's changelog section, then install_notes()."""
+    changelog = release_notes.render(version, (REPO_ROOT / "CHANGELOG.md").read_text())
     if changelog is None:
         sys.stderr.write(
             f"warning: no CHANGELOG section for '{version}' or '[Unreleased]' - "
             "release notes will note the changelog is missing\n"
         )
-        changelog = "_No CHANGELOG entry for this release._"
-    gpl = sorted(e for e in engines if e in GPL_ENGINES)
-    licensing = ""
-    if gpl:
-        rows = "\n".join(f"- **`{e}`** - {GPL_ENGINES[e]}" for e in gpl)
-        licensing = (
-            "\n## Licensing\n\n"
-            "Most of this project is MIT, but the binaries below incorporate GPLv3 DSP and are "
-            "therefore **distributed under GPLv3** as combined works - source must be available to "
-            "anyone you give them to:\n\n"
-            f"{rows}\n\n"
-            "Every other artifact in this release is MIT. See `MANIFEST.txt` for the per-file "
-            "license column.\n"
-        )
-    path.write_text(
-        f"## Changes since the last Release\n\n{changelog}\n\n"
-        f"{flashing_section(version, engines, boards)}\n{licensing}"
-    )
+        changelog = "_No CHANGELOG entry for this release._\n"
+    path.write_text(f"{changelog}\n{install_notes(version, engines, boards)}")
 
 
 def resolve_list(cli: list[str], env_var: str, default: list[str], kind: str,
@@ -453,6 +423,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="also emit .hex artifacts (for ST-Link / STM32CubeProgrammer; the web flasher and "
              "dfu-util both use .bin, so .hex is omitted by default)",
     )
+    parser.add_argument(
+        "--install-notes", action="store_true",
+        help="print the flashing and licensing release-note sections and exit, without building",
+    )
     return parser.parse_args(argv)
 
 
@@ -483,9 +457,14 @@ def main(argv: list[str]) -> int:
         engines = keep
     boards = resolve_list(args.boards, "RELEASE_BOARDS", BOARDS, "board", BOARDS)
 
+    if args.install_notes:
+        sys.stdout.write("\n" + install_notes(version, engines, boards))   # same join as write_release_notes
+        return 0
+
+    out_dir = REPO_ROOT / "dist" / version
+
     git_sha = git_output("rev-parse", "--short", "HEAD") or "unknown"
     dirty = " (dirty tree - not a clean release build)" if is_dirty() else ""
-    out_dir = REPO_ROOT / "dist" / version
 
     print(f"Release version : {version}{dirty}")
     print(f"Git commit      : {git_sha}")
