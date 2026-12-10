@@ -8,8 +8,8 @@ Release` header (configurable), appends an `## Upstream versions` section, and w
 The upstream pins are read from the fetch scripts that apply them (scripts/fetch_*.sh), so there is no
 second copy to drift.
 
-Falls back to `## [Unreleased]` if the version-named section is missing or empty: useful when a tag
-was pushed before the heading was renamed.
+Lookup order: `## [<version>]`, then the base version for a prerelease (`0.2.0-rc1` -> `0.2.0`), then
+`## [Unreleased]`. The last is useful when a tag was pushed before the heading was renamed.
 
 Exit codes:
   0  section found + written to --output
@@ -96,12 +96,13 @@ def strip_blank_edges(text: str) -> str:
 def render(version: str, changelog_text: str, header: str = "Changes since the last Release",
            root: Path = REPO_ROOT) -> Optional[str]:
     """Return the notes for `version`, or None if neither it nor Unreleased has a non-empty section."""
-    section = extract_section(changelog_text, version)
-    if section is None or not section.strip():
-        print(f"no '## [{version}]' section in CHANGELOG; falling back to '## [Unreleased]'",
-              file=sys.stderr)
-        section = extract_section(changelog_text, "Unreleased")
-    if section is None or not section.strip():
+    # A prerelease (`0.2.0-rc1`) shares its final version's section.
+    for name in dict.fromkeys([version, version.split("-", 1)[0], "Unreleased"]):
+        section = extract_section(changelog_text, name)
+        if section is not None and section.strip():
+            break
+        print(f"no '## [{name}]' section in CHANGELOG", file=sys.stderr)
+    else:
         return None
     body = strip_blank_edges(section)
     return f"## {header}\n\n{body}\n\n{format_upstreams(upstream_versions(root))}\n"
@@ -111,9 +112,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Extract a CHANGELOG.md section into a release notes file.")
     parser.add_argument(
         "version",
-        help='Release version, e.g. "0.1.2". The script first looks for '
-        "`## [<version>]`; if missing or empty, falls back to "
-        "`## [Unreleased]`.",
+        help='Release version, e.g. "0.1.2" or "0.2.0-rc1". Looks up `## [<version>]`, then the '
+        "prerelease's base version, then `## [Unreleased]`.",
     )
     parser.add_argument(
         "--changelog",

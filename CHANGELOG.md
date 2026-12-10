@@ -6,9 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
 
-- **CI releases.** Pushing a version tag (`0.2.0` or `v0.2.0`) runs `.github/workflows/release.yml`: one build job per board, then a GitHub release with every `.bin`, a zip per board, `MANIFEST.txt` and `SHA256SUMS`. The jobs fetch Csound and ChucK and fail if either is missing, because `build_release.py` skips both silently when their libraries are absent. The release body comes from `scripts/release_notes.py`, which adds the pinned libDaisy, DaisySP, Csound and ChucK versions to the CHANGELOG section. `build_release.py --install-notes` appends the flashing and licensing sections. The pins are read from the `fetch_*.sh` scripts, so there is no second copy to drift. A tag with no CHANGELOG section fails the release. A manual run builds and uploads the artifacts without publishing, to check a commit before tagging it.
+- **CI releases.** Pushing a version tag (`0.2.0` or `v0.2.0`) runs `.github/workflows/release.yml`: one build job per board, then a GitHub release with every `.bin`, a zip per board, `MANIFEST.txt` and `SHA256SUMS`. The jobs fetch Csound and ChucK and fail if either is missing, because `build_release.py` skips both silently when their libraries are absent. The release body comes from `scripts/release_notes.py`, which adds the pinned libDaisy, DaisySP, Csound and ChucK versions to the CHANGELOG section. `build_release.py --install-notes` appends the flashing and licensing sections. The pins are read from the `fetch_*.sh` scripts, so there is no second copy to drift. A tag with no CHANGELOG section fails the release; a prerelease tag (`0.2.0-rc1`) uses its base version's section. A manual run builds and uploads the artifacts without publishing, to check a commit before tagging it.
 
 ### Fixed
 
@@ -257,5 +259,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Engine sources are sk-engines ports with local edits beyond the namespace, which should go upstream: `edrums`' QSPI preset store, rewritten against stock libDaisy's one-argument `PersistentStorage` (the bleeptools fork takes three); the `config()` read-back in eleven engines (Added); and the `reso`, `glitch`, `chuck` and `csound` fixes (Fixed).
 
-[Unreleased]: https://github.com/shakfu/daisy-apps/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/shakfu/daisy-apps/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/shakfu/daisy-apps/releases/tag/0.2.0
 [0.1.0]: https://github.com/shakfu/daisy-apps/releases/tag/0.1.0

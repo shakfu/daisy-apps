@@ -134,7 +134,7 @@ Pushing a version tag publishes a release with no local build. [`.github/workflo
 git tag 0.2.0 && git push origin 0.2.0     # `v0.2.0` also works; the `v` is stripped
 ```
 
-Tag only after the CHANGELOG has a `## [0.2.0]` heading. [`scripts/release_notes.py`](../../scripts/release_notes.py) takes the notes from that section, else from `[Unreleased]`, and fails the release if both are empty. A tag containing `-` (`0.2.0-rc1`) is marked as a prerelease.
+Tag only after the CHANGELOG has a `## [0.2.0]` heading. [`scripts/release_notes.py`](../../scripts/release_notes.py) takes the notes from that section, else from `[Unreleased]`, and fails the release if both are empty. A prerelease tag (`0.2.0-rc1`) uses the `## [0.2.0]` section, so cut it after the heading is renamed. A tag containing `-` (`0.2.0-rc1`) is marked as a prerelease.
 
 To check a commit before tagging it, run the workflow manually (Actions tab, or `gh workflow run release.yml`). That builds every board and uploads the artifacts to the run, named `dev-<short sha>` unless a version is given, and publishes nothing.
 
